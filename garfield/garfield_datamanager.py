@@ -138,10 +138,11 @@ class GarfieldDataManager(VanillaDataManager):  # pylint: disable=abstract-metho
         pixel_mask_array[x, y] = [m1, m2, ...] means that pixel (x, y) belongs to masks m1, m2, ...
         where Area(m1) < Area(m2) < ... (sorted by area).
         """
-        max_masks = masks.sum(dim=0).max().item()
+        # masks: shape (num_masks, H, W)
+        max_masks = masks.sum(dim=0).max().item()   # count max of no. masks for each pixel
         image_shape = masks.shape[1:]
         pixel_mask_array = torch.full(
-            (max_masks, image_shape[0], image_shape[1]), -1, dtype=torch.int
+            (max_masks, image_shape[0], image_shape[1]), -1, dtype=torch.int    # (max_masks, H, W)
         ).to(masks.device)
 
         for m, mask in enumerate(masks):
@@ -153,7 +154,7 @@ class GarfieldDataManager(VanillaDataManager):  # pylint: disable=abstract-metho
                 if len(pixel_mask_array[i][right_index]) != 0:
                     pixel_mask_array[i][right_index] = m
                 mask_clone[right_index] = 0
-        pixel_mask_array = pixel_mask_array.permute(1, 2, 0)
+        pixel_mask_array = pixel_mask_array.permute(1, 2, 0)    # (H, W, max_masks)
 
         return pixel_mask_array
 
@@ -203,7 +204,7 @@ class GarfieldDataManager(VanillaDataManager):  # pylint: disable=abstract-metho
 
         # For all 2D groups,
         # 1) Denoise the masks (through eroding)
-        all_masks = torch.stack(
+        all_masks = torch.stack(    # (num_masks, H, W)
             # [torch.from_numpy(_["segmentation"]).to(self.device) for _ in masks]
             [torch.from_numpy(_).to(self.device) for _ in masks]
         )
@@ -257,7 +258,7 @@ class GarfieldDataManager(VanillaDataManager):  # pylint: disable=abstract-metho
             mask_log_probs.sum(dim=-1, keepdim=True) + 1e-6
         )
         mask_cdf = torch.cumsum(mask_log_probs, dim=-1)
-        mask_cdf[never_masked] = 1.0
+        mask_cdf[never_masked] = 1.0    # (H, W, max_masks)
 
         return (pixel_level_keys.cpu(), scale.cpu(), mask_cdf.cpu())
 
@@ -272,27 +273,27 @@ class GarfieldDataManager(VanillaDataManager):  # pylint: disable=abstract-metho
         We're using torch nested tensors -- this means that it's difficult to index into them.
         At least now, it seems possible to index normally into a leaf tensor.
         """
-        indices = batch["indices"].long().detach().cpu()
+        indices = batch["indices"].long().detach().cpu()    # (batch_size, 3)
         npximg = self.train_pixel_sampler.num_rays_per_image
         img_ind = indices[:, 0]
         x_ind = indices[:, 1]
         y_ind = indices[:, 2]
 
         # sampled_imgs = img_ind[::npximg]
-        mask_id = torch.zeros((indices.shape[0],), device=self.device)
-        scale = torch.zeros((indices.shape[0],), device=self.device)
+        mask_id = torch.zeros((indices.shape[0],), device=self.device)                  # (batch_size)
+        scale = torch.zeros((indices.shape[0],), device=self.device)                    # (batch_size)
 
-        random_vec_sampling = (torch.rand((1,)) * torch.ones((npximg,))).view(-1, 1)
-        random_vec_densify = (torch.rand((1,)) * torch.ones((npximg,))).view(-1, 1)
+        random_vec_sampling = (torch.rand((1,)) * torch.ones((npximg,))).view(-1, 1)    # (npximg, 1)
+        random_vec_densify = (torch.rand((1,)) * torch.ones((npximg,))).view(-1, 1)     # (npximg, 1)
 
         for i in range(0, indices.shape[0], npximg):
             img_idx = img_ind[i]
 
             # Use `random_vec` to choose a group for each pixel.
-            per_pixel_index = self.pixel_level_keys[img_idx][
+            per_pixel_index = self.pixel_level_keys[img_idx][       # (npximg, max_masks)
                 x_ind[i : i + npximg], y_ind[i : i + npximg]
             ]
-            random_index = torch.sum(
+            random_index = torch.sum(                               # (npximg)
                 random_vec_sampling.view(-1, 1)
                 > self.group_cdf[img_idx][x_ind[i : i + npximg], y_ind[i : i + npximg]],
                 dim=-1,
@@ -307,7 +308,7 @@ class GarfieldDataManager(VanillaDataManager):  # pylint: disable=abstract-metho
                 per_pixel_mask = torch.gather(
                     per_pixel_index, 1, random_index.unsqueeze(-1)
                 ).squeeze()
-                per_pixel_mask_ = torch.gather(
+                per_pixel_mask_ = torch.gather(                 # stores the coarser (lower index) group
                     per_pixel_index,
                     1,
                     torch.max(random_index.unsqueeze(-1) - 1, torch.Tensor([0]).int()),
@@ -316,7 +317,7 @@ class GarfieldDataManager(VanillaDataManager):  # pylint: disable=abstract-metho
             mask_id[i : i + npximg] = per_pixel_mask.to(self.device)
 
             # interval scale supervision
-            curr_scale = self.scale_3d[img_idx][per_pixel_mask]
+            curr_scale = self.scale_3d[img_idx][per_pixel_mask]     # (npximg)
             curr_scale[random_index == 0] = (
                 self.scale_3d[img_idx][per_pixel_mask][random_index == 0]
                 * random_vec_densify[random_index == 0]

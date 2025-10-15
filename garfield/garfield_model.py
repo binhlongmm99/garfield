@@ -198,8 +198,8 @@ class GarfieldModel(NerfactoModel):
         # Don't consider these pairs for grouping supervision (pulling), since they are trivially similar.
         diag_mask = torch.eye(block_mask.shape[0], device=self.device, dtype=bool)
 
-        hash_rendered = outputs["instance_hash"]
-        scale = batch["scale"].view(-1, 1)
+        hash_rendered = outputs["instance_hash"]    # (batch size, n_instance_dims)
+        scale = batch["scale"].view(-1, 1)          # (batch size, 1)
 
         ####################################################################################
         # Grouping supervision

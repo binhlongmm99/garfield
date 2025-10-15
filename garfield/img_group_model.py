@@ -68,7 +68,7 @@ class ImgGroupModel:
             img = Image.fromarray(img)
             masks = self.model(img, points_per_side=32, pred_iou_thresh=0.90, stability_score_thresh=0.90)
             masks = masks['masks']
-            masks = sorted(masks, key=lambda x: x.sum())
+            masks = sorted(masks, key=lambda x: x.sum())    # sorted by increasing area (mask size)
             return masks
         
         elif self.config.model_type == "sam_fb":
